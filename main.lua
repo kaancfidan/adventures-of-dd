@@ -2,6 +2,8 @@ require "player"
 require "trampoline"
 require "background"
 require "title"
+require "heads"
+require "difficulty"
 
 local gr = love.graphics
 
@@ -11,6 +13,15 @@ local gr = love.graphics
 GAME_H = 1080
 GAME_W = 1920
 
+-- virtual pixels each player needs side by side: a 280px trampoline plus some room.
+-- Narrow screens (tall windows, portrait phones) allow fewer players.
+PLAYER_SPACING = 320
+
+-- after the window is resized, wait this long for it to settle before rebuilding the
+-- layout, so dragging a window edge doesn't reset the players on every frame
+local RESIZE_SETTLE_TIME = 0.2
+local resizeTimer = nil
+
 function love.load()
     -- a browser page can't go fullscreen by itself; it keeps the canvas size from conf.lua
     if love.system.getOS() ~= 'Web' then
@@ -18,8 +29,7 @@ function love.load()
     end
     gr.setDefaultFilter('nearest', 'nearest')
 
-    local windowW, windowH = gr.getDimensions()
-    GAME_W = math.floor(GAME_H * windowW / windowH + 0.5)
+    GAME_W = gameWidthForWindow()
     gameCanvas = gr.newCanvas(GAME_W, GAME_H)
 
     local wf = require("lib/windfield/windfield")
@@ -35,9 +45,10 @@ function love.load()
 
     players = {}
 
-    love.mouse.setVisible(false)
     bg = Background:new()
     title = Title:new(bg)
+    heads = HeadButtons:new(playerOptions)
+    difficulty = Difficulty:new()
 end
 
 function drawEverything(camX, camY, camW, camH)
@@ -71,6 +82,49 @@ function love.draw()
     gr.draw(gameCanvas, offsetX, offsetY, 0, scale, scale)
 end
 
+-- the virtual width matching the window's aspect ratio
+function gameWidthForWindow()
+    local windowW, windowH = gr.getDimensions()
+    return math.max(1, math.floor(GAME_H * windowW / windowH + 0.5))
+end
+
+function love.resize()
+    resizeTimer = RESIZE_SETTLE_TIME
+end
+
+-- rebuild everything that depends on the screen width
+function applyWindowSize()
+    local width = gameWidthForWindow()
+    if width == GAME_W then
+        return
+    end
+
+    GAME_W = width
+    gameCanvas = gr.newCanvas(GAME_W, GAME_H)
+    bg:resize(GAME_W, GAME_H)
+    title:resize(GAME_W, GAME_H)
+
+    -- drop players that no longer fit, starting from the right
+    while countPlayers() > maxPlayers() do
+        local sorted = getPlayersLeftToRight()
+        removePlayer(sorted[#sorted])
+    end
+
+    redistributePlayers()
+end
+
+function maxPlayers()
+    return math.max(1, math.min(#playerOptions, math.floor(GAME_W / PLAYER_SPACING) - 1))
+end
+
+function countPlayers()
+    local n = 0
+    for _ in pairs(players) do
+        n = n + 1
+    end
+    return n
+end
+
 -- where the virtual screen goes in the window: fitted and centred (letterboxed if the
 -- aspect ratio changed since start-up)
 function getGameViewport()
@@ -90,12 +144,19 @@ function drawGame()
 
     if #activeSlots == 0 then
         title:draw()
+        difficulty:draw()
     else
         for _, p in pairs(players) do
             p.camera:draw(drawEverything)
         end
 
         drawSplitLines()
+
+        heads:draw(
+            function(character) return players[character.id] ~= nil end,
+            countPlayers() < maxPlayers() or maxPlayers() == 1)
+
+        difficulty:draw()
     end
 
     if debug then
@@ -110,6 +171,14 @@ local MAX_PHYSICS_STEPS = 30 -- if a frame takes longer than this, the game slow
 local physicsTime = 0
 
 function love.update(dt)
+    if resizeTimer then
+        resizeTimer = resizeTimer - dt
+        if resizeTimer <= 0 then
+            resizeTimer = nil
+            applyWindowSize()
+        end
+    end
+
     if #getActiveSlots() == 0 then
         title:update(dt)
     end
@@ -144,9 +213,84 @@ function love.keypressed(key)
         return
     end
 
+    if key == 'd' then
+        difficulty:cycle()
+        return
+    end
+
     for _, p in pairs(players) do
         p:keypressed(key)
     end
+end
+
+-- Mouse and touch: the bars in the top-left corner set the difficulty. On the title,
+-- click / tap a character to play; in the game, click a
+-- head button to add or remove that character, or hold anywhere in a player's strip to
+-- crouch and let go to jump (like holding their jump key). Each finger (and the mouse)
+-- remembers which player it is holding, so several kids can play on one touch screen.
+local heldBy = {} -- pointer id -> player
+
+function pointerPressed(id, windowX, windowY)
+    local x, y = windowToGame(windowX, windowY)
+
+    local level = difficulty:hit(x, y)
+    if level then
+        difficulty:set(level)
+        return
+    end
+
+    if countPlayers() == 0 then
+        local index = title:characterAt(x, y)
+        if index then
+            changePlayers(index)
+        end
+        return
+    end
+
+    local index = heads:hit(x, y)
+    if index then
+        changePlayers(index)
+        return
+    end
+
+    for _, p in pairs(players) do
+        if x >= p.viewLeft and x < p.viewRight then
+            p:pressJump()
+            heldBy[id] = p
+            return
+        end
+    end
+end
+
+function pointerReleased(id)
+    local p = heldBy[id]
+    heldBy[id] = nil
+
+    -- the player may have been removed in the meantime
+    if p and players[p.id] == p then
+        p:releaseJump()
+    end
+end
+
+function love.mousepressed(x, y, button, istouch)
+    -- touches also arrive as mouse events; they are handled by love.touchpressed
+    if button == 1 and not istouch then
+        pointerPressed('mouse', x, y)
+    end
+end
+
+function love.mousereleased(x, y, button, istouch)
+    if button == 1 and not istouch then
+        pointerReleased('mouse')
+    end
+end
+
+function love.touchpressed(id, x, y)
+    pointerPressed(id, x, y)
+end
+
+function love.touchreleased(id)
+    pointerReleased(id)
 end
 
 function love.keyreleased(key)
@@ -155,6 +299,7 @@ function love.keyreleased(key)
     end
 end
 
+-- toggle character number `key` (1, 2, 3: from the number keys or the head buttons)
 function changePlayers(key)
     local num = tonumber(key)
 
@@ -165,17 +310,18 @@ function changePlayers(key)
     local chosen = playerOptions[num]
 
     if players[chosen.id] ~= nil then
-        local player = players[chosen.id]
-        table.insert(playerSlots, player.slot)
-
-        -- just so that the first available slot is always the left-most one
-        table.sort(playerSlots, function(a, b)
-            return a.order > b.order
-        end)
-
-        player:destroy()
-        players[chosen.id] = nil
+        removePlayer(players[chosen.id])
     else
+        if countPlayers() >= maxPlayers() then
+            -- screen is full: on a one-player screen switch character, otherwise ignore
+            if maxPlayers() > 1 then
+                return
+            end
+            for _, p in pairs(players) do
+                removePlayer(p)
+            end
+        end
+
         local slot = table.remove(playerSlots)
         local player = playerOptions[num]:new(slot)
 
@@ -185,6 +331,18 @@ function changePlayers(key)
     redistributePlayers()
 end
 
+function removePlayer(player)
+    table.insert(playerSlots, player.slot)
+
+    -- just so that the first available slot is always the left-most one
+    table.sort(playerSlots, function(a, b)
+        return a.order > b.order
+    end)
+
+    player:destroy()
+    players[player.id] = nil
+end
+
 function redistributePlayers()
     local activeSlots = getActiveSlots()
 
@@ -192,22 +350,19 @@ function redistributePlayers()
         return
     end
 
+    -- spread the active players evenly, keeping their left-to-right order (by slot)
     table.sort(activeSlots, function(a, b)
-        return a.order > b.order
+        return a.order < b.order
     end)
 
-    local maxOrder = activeSlots[1].order
+    local step = GAME_W / (#activeSlots + 1)
 
-    local coords = {}
-    local step = GAME_W / (maxOrder + 1)
-
-    for i = 1, maxOrder do
-        table.insert(coords, i * step)
+    for i, slot in ipairs(activeSlots) do
+        slot.x = i * step
+        slot.dir = (i == 1) and 1 or -1
     end
 
     for _, p in pairs(players) do
-        p.slot.x = coords[p.slot.order]
-        p.slot.dir = (p.slot.order == 1) and 1 or -1
         p:init()
     end
 

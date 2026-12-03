@@ -23,11 +23,18 @@ function Background:new()
     b.decor = SkyDecor:new(w, h, groundY, skyHeight, fadeHeight)
 
     b.groundSprite = love.graphics.newImage("assets/background.png")
-
-    b.scaleX = w / b.groundSprite:getWidth()
-    b.scaleY = h / b.groundSprite:getHeight()
+    b:resize(w, h)
 
     return b
+end
+
+-- The ground art always fills the screen height. On wide screens it is stretched to the
+-- full width; on narrow ones (portrait phones) it keeps its proportions and the right
+-- side is cut off instead of squashing the tree.
+function Background:resize(w, h)
+    self.scaleY = h / self.groundSprite:getHeight()
+    self.scaleX = math.max(w / self.groundSprite:getWidth(), self.scaleY)
+    self.decor:resize(w)
 end
 
 function Background:update(cameraPos)

@@ -12,6 +12,8 @@ local lg = love.graphics
 local DESCENT = 7
 -- how high up it starts, in screen heights (the moon is at about 6)
 local START_HEIGHT = 6.4
+-- distance between the characters standing in the park
+local CHARACTER_SPACING = 110
 
 local function hex(s)
     return {
@@ -92,8 +94,12 @@ function Title:new(background)
     -- where the characters' feet are: on the pavement of the background art
     t.ground = math.floor(t.h * 312 / 360)
 
-    t.doga = loadSheet("doga", 3)
-    t.deniz = loadSheet("deniz", 3)
+    -- in the same order as the keys 1, 2, 3 (and playerOptions); clicking one picks it
+    t.characters = {
+        {sheet = loadSheet("doga", 3), flip = 1},
+        {sheet = loadSheet("deniz", 3), flip = -1},
+        {sheet = loadSheet("robin", 3), flip = -1},
+    }
 
     local big, small = PixelFont.big, PixelFont.small
     local ice = {
@@ -112,9 +118,15 @@ function Title:new(background)
     t.subtitle = TextLine:new({{small, "THE ADVENTURES OF", lavender}})
     t.logo = TextLine:new({{big, "Doğa", ice}, {big, "and", amber}, {big, "Deniz", ice}})
 
-    t.prompt = TextLine:new({{small, "PRESS 1, 2 OR 3 TO PLAY", {
+    -- the two prompts take turns: one for keyboards, one for mice and touch screens
+    -- (the small font has no C, K, M or W, hence "tap" rather than "click")
+    local promptStyle = {
         fill = {{1, 1, 1}, hex("#dce8ff")}, outline = NAVY, extrude = 1, extrudeColor = NAVY, bold = true
-    }}})
+    }
+    t.prompts = {
+        TextLine:new({{small, "PRESS 1, 2 OR 3 TO PLAY", promptStyle}}),
+        TextLine:new({{small, "TAP A HERO TO PLAY", promptStyle}}),
+    }
 
     -- sparkles twinkling around the logo, in font pixels relative to its top-left
     t.sparkle = makeSparkle()
@@ -133,6 +145,44 @@ function Title:new(background)
     return t
 end
 
+function Title:resize(w, h)
+    self.w, self.h = w, h
+    self.ground = math.floor(h * 312 / 360)
+end
+
+-- largest whole-pixel scale (at most `wanted`) at which `width` font pixels fit the screen
+function Title:fitScale(wanted, width)
+    return math.max(1, math.min(wanted, math.floor(self.w * 0.92 / width)))
+end
+
+-- where character i stands: x centre on screen
+function Title:characterX(i)
+    return self.w / 2 + (i - (#self.characters + 1) / 2) * CHARACTER_SPACING
+end
+
+-- Which character a click or tap at x, y (screen coordinates) picks, or nil. The targets
+-- are generous columns around each character, since they are small on a phone. A tap
+-- during the glide down from space skips it instead.
+function Title:characterAt(x, y)
+    if self.time < DESCENT then
+        self.time = DESCENT
+        return nil
+    end
+
+    if y < self.h * 0.6 then
+        return nil
+    end
+
+    local best, bestDistance
+    for i in ipairs(self.characters) do
+        local distance = math.abs(x - self:characterX(i))
+        if distance <= CHARACTER_SPACING * 1.5 and (not best or distance < bestDistance) then
+            best, bestDistance = i, distance
+        end
+    end
+    return best
+end
+
 function Title:update(dt)
     self.time = self.time + dt
 end
@@ -146,13 +196,20 @@ function Title:draw()
     lg.push()
     lg.translate(0, -camTop)
     self.bg:draw(0, camTop, self.w, self.h)
-    drawSprite(self.doga, 1, self.w / 2 - 70, self.ground)
-    drawSprite(self.deniz, 1, self.w / 2 + 70, self.ground, -1)
+    for i, c in ipairs(self.characters) do
+        drawSprite(c.sheet, 1, self:characterX(i), self.ground, c.flip)
+    end
     lg.pop()
 
-    local S, s = self.px(8), self.px(4)
+    -- on narrow screens the logo shrinks to fit the width
+    local S = self:fitScale(self.px(8), self.logo.width)
+    local s = math.max(1, math.min(self.px(4), math.floor(S / 2)))
     local y = math.floor(self.h * 0.12)
     local logoX = math.floor(self.w / 2 - self.logo.width * S / 2)
+    -- on narrow screens the logo reaches the left edge: keep it below the difficulty bars
+    if logoX < 176 then
+        y = math.max(y, 168)
+    end
     local logoY = y + 13 * s
 
     for _, sp in ipairs(self.sparkles) do
@@ -168,6 +225,7 @@ function Title:draw()
 
     -- once down in the park, a blinking prompt
     if time > DESCENT and (time - DESCENT) % 1.2 < 0.8 then
-        self.prompt:drawCentered(self.w / 2, math.floor(self.h * 0.52), self.px(3))
+        local prompt = self.prompts[math.floor((time - DESCENT) / 1.2) % #self.prompts + 1]
+        prompt:drawCentered(self.w / 2, math.floor(self.h * 0.52), self:fitScale(self.px(3), prompt.width))
     end
 end

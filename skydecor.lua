@@ -306,6 +306,22 @@ function SkyDecor:new(w, h, groundY, skyHeight, fadeHeight)
     return s
 end
 
+-- new screen width: decorations are spread over the width, so they are regenerated
+function SkyDecor:resize(w)
+    if w == self.w then
+        return
+    end
+    self.w = w
+    self.moon.x = 0.8 * w
+    self.chunks = {}
+    self.chunkCount = 0
+end
+
+-- how many of something to place in a chunk, keeping the density the same on any width
+function SkyDecor:perChunk(count)
+    return math.max(1, math.floor(count * self.w / 1920 + 0.5))
+end
+
 -- 0 in the blue sky, 1 in deep space
 function SkyDecor:spaceness(y)
     return clamp((self.groundY - y - self.skyHeight) / self.fadeHeight, 0, 1)
@@ -321,7 +337,7 @@ function SkyDecor:generateChunk(index)
         return rng:random() * self.w, y, self.groundY - y
     end
 
-    for _ = 1, CLOUDS_PER_CHUNK do
+    for _ = 1, self:perChunk(CLOUDS_PER_CHUNK) do
         local x, y, height = randomSpot()
         local sprite = self.cloudSprites[rng:random(#self.cloudSprites)]
         local flip = rng:random() < 0.5 and -1 or 1
@@ -330,7 +346,7 @@ function SkyDecor:generateChunk(index)
         end
     end
 
-    for _ = 1, STARS_PER_CHUNK do
+    for _ = 1, self:perChunk(STARS_PER_CHUNK) do
         local x, y, height = randomSpot()
         local star = {
             x = x, y = y,
@@ -344,7 +360,7 @@ function SkyDecor:generateChunk(index)
         end
     end
 
-    for _ = 1, BODIES_PER_CHUNK do
+    for _ = 1, self:perChunk(BODIES_PER_CHUNK) do
         local x, y, height = randomSpot()
         if rng:random() < BODY_CHANCE and height > self.bodyMin then
             local sprite = (rng:random() < 0.35) and makeGalaxy(rng) or makePlanet(rng)

@@ -1,0 +1,87 @@
+<!doctype html>
+<!--
+  Page for the browser build: nothing but the game canvas, filling the window.
+  web/build.sh copies this over the page love.js generates.
+
+  The canvas is sized with CSS. Because the game's window is resizable, love.js then
+  matches the canvas resolution to that size and tells the game (love.resize) whenever
+  the browser window changes, and the game adapts its layout to the new aspect ratio.
+-->
+<html lang="tr">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=1">
+    <title>The Adventures of Doğa and Deniz</title>
+    <style>
+      html, body {
+        margin: 0;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: #000;
+      }
+
+      /* no border or padding on the canvas, or mouse coordinates come out wrong */
+      #canvas {
+        display: block;
+        width: 100vw;
+        height: 100vh;
+        border: 0;
+        padding: 0;
+        outline: none;
+      }
+    </style>
+  </head>
+  <body>
+    <canvas id="canvas" oncontextmenu="event.preventDefault()"></canvas>
+
+    <script type="text/javascript">
+      var canvas = document.getElementById("canvas");
+
+      // keep keyboard focus on the game
+      window.onload = function () { window.focus(); };
+      window.onclick = function () { window.focus(); };
+
+      // keys the browser would otherwise act on: tab, enter, space and the arrows
+      window.addEventListener("keydown", function (e) {
+        if ([9, 13, 32, 37, 38, 39, 40].indexOf(e.keyCode) > -1) {
+          e.preventDefault();
+        }
+      }, false);
+
+      var Module = {
+        arguments: ["./game.love"],
+        INITIAL_MEMORY: 16777216,
+        printErr: console.error.bind(console),
+        canvas: (function () {
+          canvas.addEventListener("webglcontextlost", function (e) {
+            alert("WebGL context lost. You will need to reload the page.");
+            e.preventDefault();
+          }, false);
+          return canvas;
+        })(),
+        setStatus: function (text) {
+          if (text) console.log(text);
+        },
+        totalDependencies: 0,
+        remainingDependencies: 0,
+        monitorRunDependencies: function (left) {
+          this.remainingDependencies = left;
+          this.totalDependencies = Math.max(this.totalDependencies, left);
+        }
+      };
+
+      window.onerror = function () {
+        Module.setStatus = function (text) {
+          if (text) Module.printErr("[post-exception status] " + text);
+        };
+      };
+
+      var applicationLoad = function () {
+        Love(Module);
+      };
+    </script>
+    <script type="text/javascript" src="game.js"></script>
+    <script async type="text/javascript" src="love.js" onload="applicationLoad(this)"></script>
+  </body>
+</html>

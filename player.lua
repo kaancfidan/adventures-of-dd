@@ -150,6 +150,7 @@ end
 -- player gets close to the top of the screen their strip scrolls up to follow them.
 function Player:setView(left, right)
     self.viewLeft, self.viewRight = left, right
+    self.camera:setWorld(0, -1e7, GAME_W, GAME_H + 1e7) -- the screen width may have changed
     self.camera:setWindow(left, 0, right - left, GAME_H)
     self:updateCamera()
 end
@@ -203,23 +204,36 @@ end
 
 function Player:keypressed(key)
     if key == self.slot.jumpKey then
-        self.currAnimation = self.animations.crouch
+        self:pressJump()
     end
 end
 
+-- start crouching; the longer it's held, the stronger the jump on release
+-- (the jump key, or a finger / mouse button held down in this player's strip)
+function Player:pressJump()
+    self.currAnimation = self.animations.crouch
+end
+
 function Player:keyreleased(key)
-    if key == self.slot.jumpKey then        
-        if self.grounded and self.currAnimation == self.animations.crouch then
-            local px, _ = self.collider:getPosition()
-            local _, dy = self.collider:getLinearVelocity()
-
-            local xOffsetDir = (self.slot.x - px) > 0 and 1 or -1
-
-            self.collider:applyLinearImpulse(self.holdCounter*500*math.random()*xOffsetDir, math.min(self.holdCounter*-5000, self.holdCounter*-0.15*dy*dy))
-        end
-
-        self.currAnimation = self.animations.idle
+    if key == self.slot.jumpKey then
+        self:releaseJump()
     end
+end
+
+function Player:releaseJump()
+    if self.grounded and self.currAnimation == self.animations.crouch then
+        local px, _ = self.collider:getPosition()
+        local _, dy = self.collider:getLinearVelocity()
+
+        local xOffsetDir = (self.slot.x - px) > 0 and 1 or -1
+
+        -- the trampoline's push; stronger on easier difficulties
+        local launch = difficulty:launchBoost() * math.min(self.holdCounter*-5000, self.holdCounter*-0.15*dy*dy)
+
+        self.collider:applyLinearImpulse(self.holdCounter*500*math.random()*xOffsetDir, launch)
+    end
+
+    self.currAnimation = self.animations.idle
 end
 
 PlayerSlot = {}
@@ -242,6 +256,7 @@ end
 Doga = setmetatable({}, {__index = Player})
 Doga.__index = Doga
 Doga.id = 'doga'
+Doga.headHeight = 47 -- rows of the idle frame that show the head (for the head buttons)
 
 function Doga:new(slot)
     return Player:new(Doga.id, 1, slot)
@@ -250,6 +265,7 @@ end
 Deniz = setmetatable({}, {__index = Player})
 Deniz.__index = Deniz
 Deniz.id = 'deniz'
+Deniz.headHeight = 40
 
 function Deniz:new(slot)
     return Player:new(Deniz.id, 2.2, slot)
@@ -258,6 +274,7 @@ end
 Robin = setmetatable({}, {__index = Player})
 Robin.__index = Robin
 Robin.id = 'robin'
+Robin.headHeight = 42
 
 function Robin:new(slot)
     return Player:new(Robin.id, 1.5, slot)
