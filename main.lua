@@ -26,7 +26,7 @@ function love.load()
 end
 
 function drawEverything(camX, camY, camW, camH)
-    bg:draw()
+    bg:draw(camX, camY, camW, camH)
 
     for _, p in pairs(players) do
         p:draw()
@@ -46,6 +46,8 @@ function love.draw()
         for _, p in pairs(players) do
             p.camera:draw(drawEverything)
         end
+
+        drawSplitLines()
     end
 
     if debug then
@@ -54,8 +56,24 @@ function love.draw()
     end
 end
 
+-- Physics runs in small fixed steps, independent of the frame rate. Big steps (slow
+-- frames, or just high speeds) let players pass through the thin trampoline mat.
+local PHYSICS_STEP = 1 / 240
+local MAX_PHYSICS_STEPS = 30 -- if a frame takes longer than this, the game slows down instead
+local physicsTime = 0
+
 function love.update(dt)
-    world:update(dt)
+    physicsTime = math.min(physicsTime + dt, PHYSICS_STEP * MAX_PHYSICS_STEPS)
+
+    while physicsTime >= PHYSICS_STEP do
+        -- Box2D clears forces after every step, so they are re-applied each step
+        for _, p in pairs(players) do
+            p:physicsStep()
+        end
+
+        world:update(PHYSICS_STEP)
+        physicsTime = physicsTime - PHYSICS_STEP
+    end
 
     for _, p in pairs(players) do
         p:update(dt)
@@ -141,6 +159,47 @@ function redistributePlayers()
         p.slot.dir = (p.slot.order == 1) and 1 or -1
         p:init()
     end
+
+    -- split the screen into one vertical strip per player, borders halfway between trampolines
+    local sorted = getPlayersLeftToRight()
+    for i, p in ipairs(sorted) do
+        local left = (i == 1) and 0 or (sorted[i - 1].slot.x + p.slot.x) / 2
+        local right = (i == #sorted) and gr.getWidth() or (p.slot.x + sorted[i + 1].slot.x) / 2
+        p:setView(left, right)
+    end
+end
+
+function getPlayersLeftToRight()
+    local sorted = {}
+    for _, p in pairs(players) do
+        table.insert(sorted, p)
+    end
+    table.sort(sorted, function(a, b)
+        return a.slot.x < b.slot.x
+    end)
+    return sorted
+end
+
+-- how far apart (in pixels) two neighbouring cameras must be for the split line to be fully visible
+local SPLIT_LINE_FADE = 60
+
+-- Draws a divider between neighbouring strips. It fades in as their cameras drift apart,
+-- so while everyone is on the ground the screen looks like a single view.
+function drawSplitLines()
+    local sorted = getPlayersLeftToRight()
+
+    for i = 2, #sorted do
+        local a, b = sorted[i - 1], sorted[i]
+        local alpha = math.min(1, math.abs(a.camTop - b.camTop) / SPLIT_LINE_FADE)
+
+        if alpha > 0 then
+            -- mid grey so it stays visible against both the blue sky and black space
+            gr.setColor(0.35, 0.35, 0.45, alpha)
+            gr.rectangle('fill', b.viewLeft - 2, 0, 4, gr.getHeight())
+        end
+    end
+
+    gr.setColor(1, 1, 1, 1)
 end
 
 function getActiveSlots()

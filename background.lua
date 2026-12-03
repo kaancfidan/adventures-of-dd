@@ -1,16 +1,27 @@
+require "skydecor"
+
 Background = {}
 Background.__index = Background
-
-local skyShaderCode = love.filesystem.read("shaders/sky.glsl")
-local skyShader = love.graphics.newShader(skyShaderCode)
-skyShader:send("screen_height", love.graphics.getHeight())
-skyShader:send("sky_height", 2*love.graphics.getHeight())
 
 function Background:new()
     local b = setmetatable({}, Background)
 
+    -- created here (not at require time) so the fullscreen size is already known
     local w = love.graphics.getWidth()
     local h = love.graphics.getHeight()
+
+    -- read() also returns the size, which newShader would take as vertex code
+    local skyShaderCode = love.filesystem.read("shaders/sky.glsl")
+    b.skyShader = love.graphics.newShader(skyShaderCode)
+
+    -- the ground is the bottom of the screen; blue sky up to 2 screens, then a long fade into space
+    local groundY, skyHeight, fadeHeight = h, 2 * h, 5 * h
+
+    b.skyShader:send("ground_y", groundY)
+    b.skyShader:send("sky_height", skyHeight)
+    b.skyShader:send("fade_height", fadeHeight)
+
+    b.decor = SkyDecor:new(w, h, groundY, skyHeight, fadeHeight)
 
     b.groundSprite = love.graphics.newImage("assets/background.png")
 
@@ -23,17 +34,19 @@ end
 function Background:update(cameraPos)
 end
 
-function Background:draw()
-    love.graphics.setShader(skyShader)
-    love.graphics.rectangle("fill", 0, 0, love.graphics.getWidth(), love.graphics.getHeight())
+-- l, t, w, h: the world rectangle visible through the current camera
+function Background:draw(l, t, w, h)
+    l = l or 0
+    t = t or 0
+    w = w or love.graphics.getWidth()
+    h = h or love.graphics.getHeight()
+
+    self.skyShader:send("camera_top", t)
+    love.graphics.setShader(self.skyShader)
+    love.graphics.rectangle("fill", l, t, w, h)
     love.graphics.setShader()
 
-    -- love.graphics.setColor(0.223,0.482,0.266,1)
-    -- love.graphics.rectangle('fill',0, 500, love.graphics.getWidth(), love.graphics.getHeight() - 500)
-    -- love.graphics.setColor(1,1,1,1)
+    self.decor:draw(l, t, w, h)
 
     love.graphics.draw(self.groundSprite, 0, 0, 0, self.scaleX, self.scaleY)
 end
-
-
-

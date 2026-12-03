@@ -57,7 +57,8 @@ function Trampoline:drawFront()
     love.graphics.draw(self.frontSprite, self.x, self.y, 0, 1, 1, self.width / 2, self.matOffset - 40)
 end
 
-function Trampoline:update(dt)
+-- spring that pulls the mat back into place; called before every physics step
+function Trampoline:applyForces()
     local px, py = self.collider:getPosition()
     local dx, dy = self.collider:getLinearVelocity()
 
@@ -68,6 +69,11 @@ function Trampoline:update(dt)
     local fdy = -200*math.max(0, dy)
 
     self.collider:applyForce(fsx+fdx, fsy+fdy)
+end
+
+function Trampoline:update(dt)
+    local px, py = self.collider:getPosition()
+    local dx, dy = self.collider:getLinearVelocity()
 
     if py > self.y + 10 then
         self.currAnimation = self.animations.down
