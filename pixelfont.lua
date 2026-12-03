@@ -310,21 +310,47 @@ local function renderGlyph(font, item, style)
         return 0, 0, 0, 0
     end)
 
-    return love.graphics.newImage(data), o
+    return data, o
 end
 
--- renders every glyph of text into its own image so they can be animated separately;
+-- renders every glyph of text into its own image data so they can be animated separately;
 -- each entry's x, y is where its image goes, in font pixels relative to the text's top-left
 function PixelFont.renderGlyphs(font, text, style)
     local items, width = PixelFont.layout(font, text, style.bold)
     local glyphs = {}
 
     for _, item in ipairs(items) do
-        local image, pad = renderGlyph(font, item, style)
-        table.insert(glyphs, {image = image, x = item.x - pad, y = -pad})
+        local data, pad = renderGlyph(font, item, style)
+        table.insert(glyphs, {data = data, x = item.x - pad, y = -pad})
     end
 
     return glyphs, width
+end
+
+-- Packs the glyphs' image data into one texture with a quad per glyph. Glyphs that share
+-- a texture are drawn in one batch instead of one draw call each, which is expensive in
+-- the browser.
+local function packGlyphs(glyphs)
+    local width, height = 0, 0
+    for _, g in ipairs(glyphs) do
+        width = width + g.data:getWidth() + 1 -- 1px gap so neighbours never bleed
+        height = math.max(height, g.data:getHeight())
+    end
+
+    local atlasData = love.image.newImageData(math.max(1, width), math.max(1, height))
+    local x = 0
+    for _, g in ipairs(glyphs) do
+        local w, h = g.data:getWidth(), g.data:getHeight()
+        atlasData:paste(g.data, x, 0, 0, 0, w, h)
+        g.quad = love.graphics.newQuad(x, 0, w, h, atlasData:getWidth(), atlasData:getHeight())
+        g.data = nil
+        x = x + w + 1
+    end
+
+    local atlas = love.graphics.newImage(atlasData)
+    for _, g in ipairs(glyphs) do
+        g.image = atlas
+    end
 end
 
 -- A line of text made of differently styled words, e.g. {{font, "Doğa", style}, ...}.
@@ -352,6 +378,8 @@ function TextLine:new(words)
         l.height = math.max(l.height, font.height)
     end
 
+    packGlyphs(l.glyphs)
+
     return l
 end
 
@@ -363,7 +391,7 @@ function TextLine:draw(x, y, scale, offset)
         if offset then
             ox, oy = offset(i, g)
         end
-        love.graphics.draw(g.image,
+        love.graphics.draw(g.image, g.quad,
             math.floor(x + (g.x + ox) * scale + 0.5),
             math.floor(y + (g.y + oy) * scale + 0.5),
             0, scale, scale)

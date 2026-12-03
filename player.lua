@@ -32,7 +32,7 @@ function Player:new(id, density, slot)
     p.height = p.animations.idle:getHeight()
 
     -- the world is open upwards so the camera can follow a player into the sky
-    local w, h = love.graphics.getWidth(), love.graphics.getHeight()
+    local w, h = GAME_W, GAME_H
     p.camera = gamera.new(0, -1e7, w, h + 1e7)
     p.camTop = 0 -- world y shown at the top of the screen; 0 is ground level
     p.viewLeft, p.viewRight = 0, w
@@ -150,12 +150,12 @@ end
 -- player gets close to the top of the screen their strip scrolls up to follow them.
 function Player:setView(left, right)
     self.viewLeft, self.viewRight = left, right
-    self.camera:setWindow(left, 0, right - left, love.graphics.getHeight())
+    self.camera:setWindow(left, 0, right - left, GAME_H)
     self:updateCamera()
 end
 
 function Player:updateCamera()
-    local h = love.graphics.getHeight()
+    local h = GAME_H
     local _, py = self.collider:getPosition()
     local headY = py - self.height / 2
 
@@ -163,6 +163,16 @@ function Player:updateCamera()
 
     -- the strip keeps its horizontal position, so neighbouring strips line up seamlessly
     self.camera:setPosition((self.viewLeft + self.viewRight) / 2, self.camTop + h / 2)
+end
+
+-- whether anything of this player (trampoline, sprite, best-height line) can show up
+-- in the world rectangle l, t, w, h; each split-screen strip only draws what it can see
+function Player:isVisible(l, t, w, h)
+    local px, py = self.collider:getPosition()
+    local tw = self.trampoline.width / 2
+    local left = math.min(self.slot.x - tw, px - self.width)
+    local right = math.max(self.slot.x + tw, px + self.width)
+    return right >= l and left <= l + w
 end
 
 function Player:draw()
@@ -173,18 +183,19 @@ function Player:draw()
 
     self.trampoline:drawFront()
 
-    dashLine(
-        {
-            x=self.slot.x - self.trampoline.width / 2,
-            y=self.trampoline.y - self.best
-        },
-        {
-            x=self.slot.x + self.trampoline.width / 2,
-            y=self.trampoline.y - self.best
-        }, 
-        8, 8)
-
     if debug then
+        -- highest point reached so far
+        dashLine(
+            {
+                x=self.slot.x - self.trampoline.width / 2,
+                y=self.trampoline.y - self.best
+            },
+            {
+                x=self.slot.x + self.trampoline.width / 2,
+                y=self.trampoline.y - self.best
+            },
+            8, 8)
+
         drawCoords(px, py)
         drawCoords(self.slot.x, self.slot.y, 30)
     end
@@ -204,7 +215,7 @@ function Player:keyreleased(key)
 
             local xOffsetDir = (self.slot.x - px) > 0 and 1 or -1
 
-            self.collider:applyLinearImpulse(self.holdCounter*500*math.random()*xOffsetDir, math.min(self.holdCounter*-15000, self.holdCounter*-0.15*dy*dy))
+            self.collider:applyLinearImpulse(self.holdCounter*500*math.random()*xOffsetDir, math.min(self.holdCounter*-5000, self.holdCounter*-0.15*dy*dy))
         end
 
         self.currAnimation = self.animations.idle
@@ -218,7 +229,8 @@ function PlayerSlot:new(order, jumpKey)
     local s = setmetatable({}, PlayerSlot)
     s.order = order
     s.jumpKey = jumpKey
-    s.y = 720
+    -- measured from the bottom so the trampoline legs stand in the grass of the background art
+    s.y = GAME_H - 236
 
     -- dummy values to be filled
     s.x = 0

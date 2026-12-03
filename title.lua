@@ -81,7 +81,7 @@ function Title:new(background)
     local t = setmetatable({}, Title)
 
     t.bg = background
-    t.w, t.h = lg.getWidth(), lg.getHeight()
+    t.w, t.h = GAME_W, GAME_H
     t.time = 0
 
     -- screen pixels per font pixel, tuned for an 832 px tall screen

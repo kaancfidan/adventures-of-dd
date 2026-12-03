@@ -41,8 +41,8 @@ local function clamp(x, a, b)
     return math.max(a, math.min(b, x))
 end
 
--- builds a pixel-art image; pixel(x, y) returns r, g, b, a or nil for transparent
-local function makeImage(w, h, pixel)
+-- builds pixel-art image data; pixel(x, y) returns r, g, b, a or nil for transparent
+local function makeImageData(w, h, pixel)
     local data = love.image.newImageData(w, h)
     data:mapPixel(function(x, y)
         local r, g, b, a = pixel(x + 0.5, y + 0.5)
@@ -51,7 +51,38 @@ local function makeImage(w, h, pixel)
         end
         return r, g, b, a or 1
     end)
-    return lg.newImage(data)
+    return data
+end
+
+local function makeImage(w, h, pixel)
+    return lg.newImage(makeImageData(w, h, pixel))
+end
+
+-- Packs several image datas side by side into one texture. Sprites sharing a texture
+-- are drawn in a single batch, which matters in the browser where every draw call is
+-- expensive (and each split-screen strip draws the whole sky again).
+local function makeAtlas(datas)
+    local width, height = 0, 0
+    for _, data in ipairs(datas) do
+        width = width + data:getWidth() + 1 -- 1px gap so neighbours never bleed
+        height = math.max(height, data:getHeight())
+    end
+
+    local atlasData = love.image.newImageData(width, height)
+    local sprites, x = {}, 0
+    for i, data in ipairs(datas) do
+        local w, h = data:getWidth(), data:getHeight()
+        atlasData:paste(data, x, 0, 0, 0, w, h)
+        sprites[i] = {x = x, w = w, h = h}
+        x = x + w + 1
+    end
+
+    local atlas = lg.newImage(atlasData)
+    for _, sprite in ipairs(sprites) do
+        sprite.image = atlas
+        sprite.quad = lg.newQuad(sprite.x, 0, sprite.w, sprite.h, width, height)
+    end
+    return sprites
 end
 
 -- simple pixel shading for a sphere lit from the upper left
@@ -69,7 +100,7 @@ local function shade(r, g, b, light)
     return r, g, b
 end
 
-local function makeCloud(rng)
+local function makeCloudData(rng)
     local w, h = rng:random(28, 56), rng:random(12, 20)
     local base = h - 1
 
@@ -86,7 +117,7 @@ local function makeCloud(rng)
 
     local left, right = blobs[1][1], blobs[n][1]
 
-    return makeImage(w, h, function(x, y)
+    return makeImageData(w, h, function(x, y)
         if y > base then
             return nil
         end
@@ -256,10 +287,11 @@ function SkyDecor:new(w, h, groundY, skyHeight, fadeHeight)
 
     local rng = love.math.newRandomGenerator(SEED)
 
-    s.cloudSprites = {}
+    local cloudDatas = {}
     for i = 1, CLOUD_SPRITES do
-        s.cloudSprites[i] = makeCloud(rng)
+        cloudDatas[i] = makeCloudData(rng)
     end
+    s.cloudSprites = makeAtlas(cloudDatas)
 
     -- one big moon, placed so it falls inside the right-most strip for any player count
     s.moon = {
@@ -347,9 +379,29 @@ function SkyDecor:evictOldChunks(now)
     end
 end
 
+-- sprite is either an Image or an atlas entry {image, quad, w, h}
+local function spriteSize(sprite)
+    if sprite.quad then
+        return sprite.w, sprite.h
+    end
+    return sprite:getWidth(), sprite:getHeight()
+end
+
+-- skip sprites outside this strip: every draw costs, and each strip redraws the sky
+function SkyDecor:isVisible(sprite, x, y, l, t, w, h)
+    local sw, sh = spriteSize(sprite)
+    local hw, hh = sw * self.pixelScale / 2, sh * self.pixelScale / 2
+    return x + hw >= l and x - hw <= l + w and y + hh >= t and y - hh <= t + h
+end
+
 function SkyDecor:drawSprite(sprite, x, y, flip)
     local ps = self.pixelScale
-    lg.draw(sprite, x, y, 0, (flip or 1) * ps, ps, sprite:getWidth() / 2, sprite:getHeight() / 2)
+    local sw, sh = spriteSize(sprite)
+    if sprite.quad then
+        lg.draw(sprite.image, sprite.quad, x, y, 0, (flip or 1) * ps, ps, sw / 2, sh / 2)
+    else
+        lg.draw(sprite, x, y, 0, (flip or 1) * ps, ps, sw / 2, sh / 2)
+    end
 end
 
 -- l, t, w, h: the world rectangle visible through the current camera
@@ -365,31 +417,40 @@ function SkyDecor:draw(l, t, w, h)
 
     for _, chunk in ipairs(chunks) do
         for _, star in ipairs(chunk.stars) do
-            local twinkle = 0.65 + 0.35 * math.sin(now * star.speed + star.phase)
-            lg.setColor(star.tint[1], star.tint[2], star.tint[3], self:spaceness(star.y) * twinkle)
-            if star.big then
-                lg.rectangle('fill', star.x - ps, star.y, 3 * ps, ps)
-                lg.rectangle('fill', star.x, star.y - ps, ps, 3 * ps)
-            else
-                lg.rectangle('fill', star.x, star.y, ps, ps)
+            if star.x >= l - 2 * ps and star.x <= l + w + 2 * ps then
+                local twinkle = 0.65 + 0.35 * math.sin(now * star.speed + star.phase)
+                lg.setColor(star.tint[1], star.tint[2], star.tint[3], self:spaceness(star.y) * twinkle)
+                if star.big then
+                    lg.rectangle('fill', star.x - ps, star.y, 3 * ps, ps)
+                    lg.rectangle('fill', star.x, star.y - ps, ps, 3 * ps)
+                else
+                    lg.rectangle('fill', star.x, star.y, ps, ps)
+                end
             end
         end
     end
 
     for _, chunk in ipairs(chunks) do
         for _, body in ipairs(chunk.bodies) do
-            lg.setColor(1, 1, 1, self:spaceness(body.y))
-            self:drawSprite(body.sprite, body.x, body.y)
+            if self:isVisible(body.sprite, body.x, body.y, l, t, w, h) then
+                lg.setColor(1, 1, 1, self:spaceness(body.y))
+                self:drawSprite(body.sprite, body.x, body.y)
+            end
         end
     end
 
-    lg.setColor(1, 1, 1, self:spaceness(self.moon.y))
-    self:drawSprite(self.moon.sprite, self.moon.x, self.moon.y)
+    local moon = self.moon
+    if self:isVisible(moon.sprite, moon.x, moon.y, l, t, w, h) then
+        lg.setColor(1, 1, 1, self:spaceness(moon.y))
+        self:drawSprite(moon.sprite, moon.x, moon.y)
+    end
 
     for _, chunk in ipairs(chunks) do
         for _, cloud in ipairs(chunk.clouds) do
-            lg.setColor(1, 1, 1, clamp(1 - 2.2 * self:spaceness(cloud.y), 0, 1))
-            self:drawSprite(cloud.sprite, cloud.x, cloud.y, cloud.flip)
+            if self:isVisible(cloud.sprite, cloud.x, cloud.y, l, t, w, h) then
+                lg.setColor(1, 1, 1, clamp(1 - 2.2 * self:spaceness(cloud.y), 0, 1))
+                self:drawSprite(cloud.sprite, cloud.x, cloud.y, cloud.flip)
+            end
         end
     end
 

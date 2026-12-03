@@ -7,8 +7,7 @@ function Background:new()
     local b = setmetatable({}, Background)
 
     -- created here (not at require time) so the fullscreen size is already known
-    local w = love.graphics.getWidth()
-    local h = love.graphics.getHeight()
+    local w, h = GAME_W, GAME_H
 
     -- read() also returns the size, which newShader would take as vertex code
     local skyShaderCode = love.filesystem.read("shaders/sky.glsl")
@@ -38,8 +37,8 @@ end
 function Background:draw(l, t, w, h)
     l = l or 0
     t = t or 0
-    w = w or love.graphics.getWidth()
-    h = h or love.graphics.getHeight()
+    w = w or GAME_W
+    h = h or GAME_H
 
     self.skyShader:send("camera_top", t)
     love.graphics.setShader(self.skyShader)

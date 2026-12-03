@@ -5,9 +5,22 @@ require "title"
 
 local gr = love.graphics
 
+-- The game is drawn at a fixed virtual height and scaled to fit the window, so it looks
+-- the same on any screen (sprites are fixed-size pixel art). 1080 is exactly 3x the
+-- 640x360 background art. The virtual width follows the window's aspect ratio.
+GAME_H = 1080
+GAME_W = 1920
+
 function love.load()
-    love.window.setFullscreen(true)
+    -- a browser page can't go fullscreen by itself; it keeps the canvas size from conf.lua
+    if love.system.getOS() ~= 'Web' then
+        love.window.setFullscreen(true)
+    end
     gr.setDefaultFilter('nearest', 'nearest')
+
+    local windowW, windowH = gr.getDimensions()
+    GAME_W = math.floor(GAME_H * windowW / windowH + 0.5)
+    gameCanvas = gr.newCanvas(GAME_W, GAME_H)
 
     local wf = require("lib/windfield/windfield")
 
@@ -31,7 +44,9 @@ function drawEverything(camX, camY, camW, camH)
     bg:draw(camX, camY, camW, camH)
 
     for _, p in pairs(players) do
-        p:draw()
+        if p:isVisible(camX, camY, camW, camH) then
+            p:draw()
+        end
     end
 
     if debug then
@@ -40,6 +55,37 @@ function drawEverything(camX, camY, camW, camH)
 end
 
 function love.draw()
+    gr.setCanvas(gameCanvas)
+    gr.clear(0, 0, 0, 1)
+    drawGame()
+    gr.setCanvas()
+
+    local scale, offsetX, offsetY = getGameViewport()
+
+    -- crisp pixels when scaling up, smooth when scaling down so no pixel rows get dropped
+    local filter = scale < 1 and 'linear' or 'nearest'
+    if gameCanvas:getFilter() ~= filter then
+        gameCanvas:setFilter(filter, filter)
+    end
+
+    gr.draw(gameCanvas, offsetX, offsetY, 0, scale, scale)
+end
+
+-- where the virtual screen goes in the window: fitted and centred (letterboxed if the
+-- aspect ratio changed since start-up)
+function getGameViewport()
+    local windowW, windowH = gr.getDimensions()
+    local scale = math.min(windowW / GAME_W, windowH / GAME_H)
+    return scale, (windowW - GAME_W * scale) / 2, (windowH - GAME_H * scale) / 2
+end
+
+-- window coordinates (e.g. the mouse) to virtual screen coordinates
+function windowToGame(x, y)
+    local scale, offsetX, offsetY = getGameViewport()
+    return (x - offsetX) / scale, (y - offsetY) / scale
+end
+
+function drawGame()
     local activeSlots = getActiveSlots()
 
     if #activeSlots == 0 then
@@ -53,8 +99,7 @@ function love.draw()
     end
 
     if debug then
-        local mx, my = love.mouse.getPosition()
-        drawCrosshair(mx, my)
+        drawCrosshair(windowToGame(love.mouse.getPosition()))
     end
 end
 
@@ -154,7 +199,7 @@ function redistributePlayers()
     local maxOrder = activeSlots[1].order
 
     local coords = {}
-    local step = gr:getWidth() / (maxOrder + 1)
+    local step = GAME_W / (maxOrder + 1)
 
     for i = 1, maxOrder do
         table.insert(coords, i * step)
@@ -176,7 +221,7 @@ function redistributePlayers()
     local sorted = getPlayersLeftToRight()
     for i, p in ipairs(sorted) do
         local left = (i == 1) and 0 or border(sorted[i - 1].slot.x, p.slot.x)
-        local right = (i == #sorted) and gr.getWidth() or border(p.slot.x, sorted[i + 1].slot.x)
+        local right = (i == #sorted) and GAME_W or border(p.slot.x, sorted[i + 1].slot.x)
         p:setView(left, right)
     end
 end
@@ -207,7 +252,7 @@ function drawSplitLines()
         if alpha > 0 then
             -- mid grey so it stays visible against both the blue sky and black space
             gr.setColor(0.35, 0.35, 0.45, alpha)
-            gr.rectangle('fill', b.viewLeft - 2, 0, 4, gr.getHeight())
+            gr.rectangle('fill', b.viewLeft - 2, 0, 4, GAME_H)
         end
     end
 
@@ -233,8 +278,8 @@ function drawCoords(x, y, size)
 end
 
 function drawCrosshair(x, y)
-    gr.line(0, y, 1024, y)
-    gr.line(x, 0, x, 768)
+    gr.line(0, y, GAME_W, y)
+    gr.line(x, 0, x, GAME_H)
 end
 
 function dashLine(p1, p2, dash, gap)
