@@ -4,6 +4,10 @@ local gamera = require("lib/gamera/gamera")
 Player = {}
 Player.__index = Player
 
+-- the camera starts following a player once their head gets closer than this
+-- (as a fraction of the screen height) to the top of the screen
+CAMERA_TOP_MARGIN = 0.25
+
 function Player:new(id, density, slot)
     local p = setmetatable({}, Player)
     p.id = id
@@ -22,7 +26,11 @@ function Player:new(id, density, slot)
     p.width = p.animations.idle:getWidth()
     p.height = p.animations.idle:getHeight()
 
-    p.camera = gamera.new(0, 0, love.graphics.getWidth(), love.graphics.getHeight())
+    -- the world is open upwards so the camera can follow a player into the sky
+    local w, h = love.graphics.getWidth(), love.graphics.getHeight()
+    p.camera = gamera.new(0, -1e7, w, h + 1e7)
+    p.camTop = 0 -- world y shown at the top of the screen; 0 is ground level
+    p.viewLeft, p.viewRight = 0, w
 
     p.holdCounter = 0
 
@@ -33,6 +41,7 @@ end
 
 function Player:init()
     self.currAnimation = self.animations.idle
+    self.camTop = 0
     self.grounded = false
 
     if self.collider then
@@ -103,6 +112,28 @@ function Player:update(dt)
     self.best = math.max(self.best, self.trampoline.y - py + self.height / 2)
 
     self.currAnimation:update(dt)
+
+    self:updateCamera()
+end
+
+-- Each player owns a vertical strip of the screen (set by setView). At ground level
+-- every strip shows the same view, so the screen looks like one shared camera; once a
+-- player gets close to the top of the screen their strip scrolls up to follow them.
+function Player:setView(left, right)
+    self.viewLeft, self.viewRight = left, right
+    self.camera:setWindow(left, 0, right - left, love.graphics.getHeight())
+    self:updateCamera()
+end
+
+function Player:updateCamera()
+    local h = love.graphics.getHeight()
+    local _, py = self.collider:getPosition()
+    local headY = py - self.height / 2
+
+    self.camTop = math.min(0, headY - h * CAMERA_TOP_MARGIN)
+
+    -- the strip keeps its horizontal position, so neighbouring strips line up seamlessly
+    self.camera:setPosition((self.viewLeft + self.viewRight) / 2, self.camTop + h / 2)
 end
 
 function Player:draw()
@@ -144,7 +175,7 @@ function Player:keyreleased(key)
 
             local xOffsetDir = (self.slot.x - px) > 0 and 1 or -1
 
-            self.collider:applyLinearImpulse(self.holdCounter*500*math.random()*xOffsetDir, math.min(self.holdCounter*-5000, self.holdCounter*-0.15*dy*dy))
+            self.collider:applyLinearImpulse(self.holdCounter*500*math.random()*xOffsetDir, math.min(self.holdCounter*-15000, self.holdCounter*-0.15*dy*dy))
         end
 
         self.currAnimation = self.animations.idle
