@@ -1,6 +1,7 @@
 require "player"
 require "trampoline"
 require "background"
+require "title"
 
 local gr = love.graphics
 
@@ -23,6 +24,7 @@ function love.load()
 
     love.mouse.setVisible(false)
     bg = Background:new()
+    title = Title:new(bg)
 end
 
 function drawEverything(camX, camY, camW, camH)
@@ -41,7 +43,7 @@ function love.draw()
     local activeSlots = getActiveSlots()
 
     if #activeSlots == 0 then
-        bg:draw()
+        title:draw()
     else
         for _, p in pairs(players) do
             p.camera:draw(drawEverything)
@@ -63,6 +65,10 @@ local MAX_PHYSICS_STEPS = 30 -- if a frame takes longer than this, the game slow
 local physicsTime = 0
 
 function love.update(dt)
+    if #getActiveSlots() == 0 then
+        title:update(dt)
+    end
+
     physicsTime = math.min(physicsTime + dt, PHYSICS_STEP * MAX_PHYSICS_STEPS)
 
     while physicsTime >= PHYSICS_STEP do
