@@ -160,11 +160,17 @@ function redistributePlayers()
         p:init()
     end
 
-    -- split the screen into one vertical strip per player, borders halfway between trampolines
+    -- split the screen into one vertical strip per player, borders halfway between trampolines.
+    -- Borders are rounded to whole pixels: the scissor truncates fractional rectangles, which
+    -- would otherwise leave a 1px undrawn (black) gap between neighbouring strips.
+    local function border(x1, x2)
+        return math.floor((x1 + x2) / 2 + 0.5)
+    end
+
     local sorted = getPlayersLeftToRight()
     for i, p in ipairs(sorted) do
-        local left = (i == 1) and 0 or (sorted[i - 1].slot.x + p.slot.x) / 2
-        local right = (i == #sorted) and gr.getWidth() or (p.slot.x + sorted[i + 1].slot.x) / 2
+        local left = (i == 1) and 0 or border(sorted[i - 1].slot.x, p.slot.x)
+        local right = (i == #sorted) and gr.getWidth() or border(p.slot.x, sorted[i + 1].slot.x)
         p:setView(left, right)
     end
 end
