@@ -56,8 +56,24 @@ function love.draw()
     end
 end
 
+-- Physics runs in small fixed steps, independent of the frame rate. Big steps (slow
+-- frames, or just high speeds) let players pass through the thin trampoline mat.
+local PHYSICS_STEP = 1 / 240
+local MAX_PHYSICS_STEPS = 30 -- if a frame takes longer than this, the game slows down instead
+local physicsTime = 0
+
 function love.update(dt)
-    world:update(dt)
+    physicsTime = math.min(physicsTime + dt, PHYSICS_STEP * MAX_PHYSICS_STEPS)
+
+    while physicsTime >= PHYSICS_STEP do
+        -- Box2D clears forces after every step, so they are re-applied each step
+        for _, p in pairs(players) do
+            p:physicsStep()
+        end
+
+        world:update(PHYSICS_STEP)
+        physicsTime = physicsTime - PHYSICS_STEP
+    end
 
     for _, p in pairs(players) do
         p:update(dt)

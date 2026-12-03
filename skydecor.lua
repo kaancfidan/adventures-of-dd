@@ -13,7 +13,7 @@ local CLOUD_SPRITES = 12
 local CLOUDS_PER_CHUNK = 7
 local STARS_PER_CHUNK = 90
 local BODIES_PER_CHUNK = 4 -- chances for a planet or galaxy (each strip is only a slice of the width)
-local BODY_CHANCE = 0.75
+local BODY_CHANCE = 0.25
 
 local PLANET_PALETTES = {
     {{0.85, 0.55, 0.30}, {0.95, 0.75, 0.50}}, -- sandy bands
