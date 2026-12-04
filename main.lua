@@ -50,7 +50,7 @@ function love.load()
     world:addCollisionClass('trampoline')
     world:addCollisionClass('player')
 
-    playerOptions = {Doga, Deniz, Robin, Gloria, Nilufer}
+    playerOptions = {Doga, Deniz, Robin, Gloria, Nilufer, Levent}
 
     playerSlots = {
         PlayerSlot:new(4, 'backspace'), PlayerSlot:new(3, 'tab'), PlayerSlot:new(2, 'return'), PlayerSlot:new(1, 'space')

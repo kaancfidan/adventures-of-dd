@@ -302,3 +302,13 @@ Nilufer.headHeight = 47 -- same body as Doga's sprite
 function Nilufer:new(slot)
     return Player:new(Nilufer.id, 1, slot)
 end
+
+Levent = setmetatable({}, {__index = Player})
+Levent.__index = Levent
+Levent.id = 'levent'
+Levent.name = "LEVENT" -- in capitals: the small pixel font has no lower case
+Levent.headHeight = 41 -- same body as Deniz's sprite
+
+function Levent:new(slot)
+    return Player:new(Levent.id, 2.2, slot)
+end

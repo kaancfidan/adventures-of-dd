@@ -13,7 +13,7 @@ local DESCENT = 7
 -- how high up it starts, in screen heights (the moon is at about 6)
 local START_HEIGHT = 6.4
 -- distance between the characters standing in the park, when the screen is wide enough
-local CHARACTER_SPACING = 110
+local CHARACTER_SPACING = 80
 
 local function hex(s)
     return {
@@ -94,13 +94,16 @@ function Title:new(background)
     -- where the characters' feet are: on the pavement of the background art
     t.ground = math.floor(t.h * 312 / 360)
 
-    -- in the same order as the number keys (and playerOptions); clicking one picks it
+    -- in the same order as the number keys (and playerOptions); clicking one picks it.
+    -- gap: distance from the character before, in spacings (default 1); front: how many
+    -- pixels lower the feet are, to stand in front of the others
     t.characters = {
         {sheet = loadSheet("doga", 3), flip = 1},
-        {sheet = loadSheet("deniz", 3), flip = -1},
+        {sheet = loadSheet("deniz", 3), flip = 1, gap = 0.65},    -- beside Doga, same way
         {sheet = loadSheet("robin", 3), flip = -1},
         {sheet = loadSheet("gloria", 3), flip = -1},
         {sheet = loadSheet("nilufer", 3), flip = -1},
+        {sheet = loadSheet("levent", 3), flip = -1, gap = 0.5, front = 5}, -- in front of Nilufer
     }
 
     local big, small = PixelFont.big, PixelFont.small
@@ -157,14 +160,23 @@ function Title:fitScale(wanted, width)
     return math.max(1, math.min(wanted, math.floor(self.w * 0.92 / width)))
 end
 
+-- how far character i stands from the first one, in spacings
+function Title:offset(i)
+    local total = 0
+    for j = 2, i do
+        total = total + (self.characters[j].gap or 1)
+    end
+    return total
+end
+
 -- distance between neighbouring characters: closer together on a narrow screen
 function Title:spacing()
-    return math.min(CHARACTER_SPACING, self.w * 0.95 / #self.characters)
+    return math.min(CHARACTER_SPACING, self.w * 0.95 / (self:offset(#self.characters) + 1))
 end
 
 -- where character i stands: x centre on screen
 function Title:characterX(i)
-    return self.w / 2 + (i - (#self.characters + 1) / 2) * self:spacing()
+    return self.w / 2 + (self:offset(i) - self:offset(#self.characters) / 2) * self:spacing()
 end
 
 -- Which character a click or tap at x, y (screen coordinates) picks, or nil. The targets
@@ -204,7 +216,7 @@ function Title:draw()
     lg.translate(0, -camTop)
     self.bg:draw(0, camTop, self.w, self.h)
     for i, c in ipairs(self.characters) do
-        drawSprite(c.sheet, 1, self:characterX(i), self.ground, c.flip)
+        drawSprite(c.sheet, 1, self:characterX(i), self.ground + (c.front or 0), c.flip)
     end
     lg.pop()
 
