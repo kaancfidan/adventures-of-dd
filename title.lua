@@ -12,7 +12,7 @@ local lg = love.graphics
 local DESCENT = 7
 -- how high up it starts, in screen heights (the moon is at about 6)
 local START_HEIGHT = 6.4
--- distance between the characters standing in the park
+-- distance between the characters standing in the park, when the screen is wide enough
 local CHARACTER_SPACING = 110
 
 local function hex(s)
@@ -94,12 +94,13 @@ function Title:new(background)
     -- where the characters' feet are: on the pavement of the background art
     t.ground = math.floor(t.h * 312 / 360)
 
-    -- in the same order as the keys 1 to 4 (and playerOptions); clicking one picks it
+    -- in the same order as the number keys (and playerOptions); clicking one picks it
     t.characters = {
         {sheet = loadSheet("doga", 3), flip = 1},
         {sheet = loadSheet("deniz", 3), flip = -1},
         {sheet = loadSheet("robin", 3), flip = -1},
         {sheet = loadSheet("gloria", 3), flip = -1},
+        {sheet = loadSheet("nilufer", 3), flip = -1},
     }
 
     local big, small = PixelFont.big, PixelFont.small
@@ -125,7 +126,7 @@ function Title:new(background)
         fill = {{1, 1, 1}, hex("#dce8ff")}, outline = NAVY, extrude = 1, extrudeColor = NAVY, bold = true
     }
     t.prompts = {
-        TextLine:new({{small, "PRESS 1, 2, 3 OR 4 TO PLAY", promptStyle}}),
+        TextLine:new({{small, "PRESS 1-" .. math.min(#t.characters, 9) .. " TO PLAY", promptStyle}}),
         TextLine:new({{small, "TAP A HERO TO PLAY", promptStyle}}),
     }
 
@@ -156,9 +157,14 @@ function Title:fitScale(wanted, width)
     return math.max(1, math.min(wanted, math.floor(self.w * 0.92 / width)))
 end
 
+-- distance between neighbouring characters: closer together on a narrow screen
+function Title:spacing()
+    return math.min(CHARACTER_SPACING, self.w * 0.95 / #self.characters)
+end
+
 -- where character i stands: x centre on screen
 function Title:characterX(i)
-    return self.w / 2 + (i - (#self.characters + 1) / 2) * CHARACTER_SPACING
+    return self.w / 2 + (i - (#self.characters + 1) / 2) * self:spacing()
 end
 
 -- Which character a click or tap at x, y (screen coordinates) picks, or nil. The targets
@@ -177,7 +183,7 @@ function Title:characterAt(x, y)
     local best, bestDistance
     for i in ipairs(self.characters) do
         local distance = math.abs(x - self:characterX(i))
-        if distance <= CHARACTER_SPACING * 1.5 and (not best or distance < bestDistance) then
+        if distance <= self:spacing() * 1.5 and (not best or distance < bestDistance) then
             best, bestDistance = i, distance
         end
     end

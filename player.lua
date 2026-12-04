@@ -292,3 +292,13 @@ Gloria.headHeight = 47 -- same body as Doga's sprite
 function Gloria:new(slot)
     return Player:new(Gloria.id, 1, slot)
 end
+
+Nilufer = setmetatable({}, {__index = Player})
+Nilufer.__index = Nilufer
+Nilufer.id = 'nilufer'
+Nilufer.name = "NİLÜFER" -- in capitals: the small pixel font has no lower case
+Nilufer.headHeight = 47 -- same body as Doga's sprite
+
+function Nilufer:new(slot)
+    return Player:new(Nilufer.id, 1, slot)
+end
