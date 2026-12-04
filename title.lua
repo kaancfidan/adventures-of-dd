@@ -94,11 +94,12 @@ function Title:new(background)
     -- where the characters' feet are: on the pavement of the background art
     t.ground = math.floor(t.h * 312 / 360)
 
-    -- in the same order as the keys 1, 2, 3 (and playerOptions); clicking one picks it
+    -- in the same order as the keys 1 to 4 (and playerOptions); clicking one picks it
     t.characters = {
         {sheet = loadSheet("doga", 3), flip = 1},
         {sheet = loadSheet("deniz", 3), flip = -1},
         {sheet = loadSheet("robin", 3), flip = -1},
+        {sheet = loadSheet("gloria", 3), flip = -1},
     }
 
     local big, small = PixelFont.big, PixelFont.small
@@ -124,7 +125,7 @@ function Title:new(background)
         fill = {{1, 1, 1}, hex("#dce8ff")}, outline = NAVY, extrude = 1, extrudeColor = NAVY, bold = true
     }
     t.prompts = {
-        TextLine:new({{small, "PRESS 1, 2 OR 3 TO PLAY", promptStyle}}),
+        TextLine:new({{small, "PRESS 1, 2, 3 OR 4 TO PLAY", promptStyle}}),
         TextLine:new({{small, "TAP A HERO TO PLAY", promptStyle}}),
     }
 

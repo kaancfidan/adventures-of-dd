@@ -17,6 +17,17 @@ GAME_W = 1920
 -- Narrow screens (tall windows, portrait phones) allow fewer players.
 PLAYER_SPACING = 320
 
+-- at most this many play at once, however many characters there are and however wide
+-- the screen is; there is one player slot (and jump key) for each
+MAX_PLAYERS = 4
+
+-- names of the jump keys, as printed on the keyboard
+JUMP_KEY_LABELS = {space = "SPACE", ['return'] = "ENTER", tab = "TAB", backspace = "BACKSPACE"}
+
+-- how the game is being played: 'keyboard' (jump keys) or 'touch' (each player holds
+-- their own strip of the screen, so several can play at once); the last input decides
+inputMode = 'keyboard'
+
 -- after the window is resized, wait this long for it to settle before rebuilding the
 -- layout, so dragging a window edge doesn't reset the players on every frame
 local RESIZE_SETTLE_TIME = 0.2
@@ -30,7 +41,7 @@ function love.load()
     gr.setDefaultFilter('nearest', 'nearest')
 
     GAME_W = gameWidthForWindow()
-    gameCanvas = gr.newCanvas(GAME_W, GAME_H)
+    gameCanvas = newGameCanvas()
 
     local wf = require("lib/windfield/windfield")
 
@@ -39,9 +50,12 @@ function love.load()
     world:addCollisionClass('trampoline')
     world:addCollisionClass('player')
 
-    playerOptions = {Doga, Deniz, Robin}
+    playerOptions = {Doga, Deniz, Robin, Gloria}
 
-    playerSlots = {PlayerSlot:new(3, 'tab'), PlayerSlot:new(2, 'return'), PlayerSlot:new(1, 'space')}
+    playerSlots = {
+        PlayerSlot:new(4, 'backspace'), PlayerSlot:new(3, 'tab'), PlayerSlot:new(2, 'return'), PlayerSlot:new(1, 'space')
+    }
+    assert(#playerSlots == MAX_PLAYERS)
 
     players = {}
 
@@ -82,6 +96,21 @@ function love.draw()
     gr.draw(gameCanvas, offsetX, offsetY, 0, scale, scale)
 end
 
+-- The offscreen canvas the game is drawn to. In the browser (WebGL 1) LÖVE doesn't
+-- offer 8-bit canvases and its default falls back to 4 bits per channel, which turns
+-- the sky gradient into wide coloured bands. Use a half-float or sRGB canvas there.
+local CANVAS_FORMATS = {'rgba8', 'rgba16f', 'srgba8'}
+
+function newGameCanvas()
+    local supported = gr.getCanvasFormats()
+    for _, format in ipairs(CANVAS_FORMATS) do
+        if supported[format] then
+            return gr.newCanvas(GAME_W, GAME_H, {format = format})
+        end
+    end
+    return gr.newCanvas(GAME_W, GAME_H)
+end
+
 -- the virtual width matching the window's aspect ratio
 function gameWidthForWindow()
     local windowW, windowH = gr.getDimensions()
@@ -100,7 +129,7 @@ function applyWindowSize()
     end
 
     GAME_W = width
-    gameCanvas = gr.newCanvas(GAME_W, GAME_H)
+    gameCanvas = newGameCanvas()
     bg:resize(GAME_W, GAME_H)
     title:resize(GAME_W, GAME_H)
 
@@ -114,7 +143,7 @@ function applyWindowSize()
 end
 
 function maxPlayers()
-    return math.max(1, math.min(#playerOptions, math.floor(GAME_W / PLAYER_SPACING) - 1))
+    return math.max(1, math.min(MAX_PLAYERS, math.floor(GAME_W / PLAYER_SPACING) - 1))
 end
 
 function countPlayers()
@@ -152,9 +181,7 @@ function drawGame()
 
         drawSplitLines()
 
-        heads:draw(
-            function(character) return players[character.id] ~= nil end,
-            countPlayers() < maxPlayers() or maxPlayers() == 1)
+        heads:draw(countPlayers() < maxPlayers() or maxPlayers() == 1)
 
         difficulty:draw()
     end
@@ -199,10 +226,25 @@ function love.update(dt)
         p:update(dt)
     end
 
+    -- with a keyboard, each head shows its player's jump key
+    local keys = nil
+    if inputMode == 'keyboard' then
+        keys = {}
+        for _, c in ipairs(playerOptions) do
+            local p = players[c.id]
+            if p then
+                keys[c] = JUMP_KEY_LABELS[p.slot.jumpKey] or p.slot.jumpKey:upper()
+            end
+        end
+    end
+    heads:setActive(getCharactersLeftToRight(), keys)
+
     world:setQueryDebugDrawing(debug)
 end
 
 function love.keypressed(key)
+    inputMode = 'keyboard'
+
     if key >= '1' and key <= '9' then
         changePlayers(key)
         return
@@ -216,6 +258,19 @@ function love.keypressed(key)
     if key == 'd' then
         difficulty:cycle()
         return
+    end
+
+    -- arrow keys: left / right flip through the faded head of characters not playing,
+    -- up adds the one it shows
+    if countPlayers() > 0 then
+        if key == 'left' or key == 'right' then
+            heads:cycle(key == 'left' and -1 or 1)
+            return
+        end
+        if key == 'up' and heads.choice then
+            toggleCharacter(heads.choice)
+            return
+        end
     end
 
     for _, p in pairs(players) do
@@ -247,9 +302,13 @@ function pointerPressed(id, windowX, windowY)
         return
     end
 
-    local index = heads:hit(x, y)
-    if index then
-        changePlayers(index)
+    local button = heads:hit(x, y)
+    if button then
+        if button.cycle then
+            heads:cycle(button.cycle)
+        else
+            toggleCharacter(button.character)
+        end
         return
     end
 
@@ -286,6 +345,7 @@ function love.mousereleased(x, y, button, istouch)
 end
 
 function love.touchpressed(id, x, y)
+    inputMode = 'touch'
     pointerPressed(id, x, y)
 end
 
@@ -299,16 +359,16 @@ function love.keyreleased(key)
     end
 end
 
--- toggle character number `key` (1, 2, 3: from the number keys or the head buttons)
+-- toggle character number `key` (from the number keys or the title screen)
 function changePlayers(key)
-    local num = tonumber(key)
-
-    if num > #playerOptions then
-        return
+    local chosen = playerOptions[tonumber(key)]
+    if chosen then
+        toggleCharacter(chosen)
     end
+end
 
-    local chosen = playerOptions[num]
-
+-- add a character to the game, or take them out if they are playing
+function toggleCharacter(chosen)
     if players[chosen.id] ~= nil then
         removePlayer(players[chosen.id])
     else
@@ -323,7 +383,7 @@ function changePlayers(key)
         end
 
         local slot = table.remove(playerSlots)
-        local player = playerOptions[num]:new(slot)
+        local player = chosen:new(slot)
 
         players[player.id] = player
     end
@@ -412,6 +472,19 @@ function drawSplitLines()
     end
 
     gr.setColor(1, 1, 1, 1)
+end
+
+-- the classes of the characters playing, left to right as on screen
+function getCharactersLeftToRight()
+    local characters = {}
+    for _, p in ipairs(getPlayersLeftToRight()) do
+        for _, c in ipairs(playerOptions) do
+            if c.id == p.id then
+                table.insert(characters, c)
+            end
+        end
+    end
+    return characters
 end
 
 function getActiveSlots()

@@ -39,7 +39,7 @@ end
 -- top of the box: in the corner, or below the head buttons on screens too narrow for both
 function Difficulty:top()
     if countPlayers() > 0 and heads:leftEdge() < MARGIN + BOX_W + GAP then
-        return MARGIN + BOX_H + GAP / 2
+        return heads:bottom() + GAP / 2
     end
     return MARGIN
 end

@@ -256,6 +256,7 @@ end
 Doga = setmetatable({}, {__index = Player})
 Doga.__index = Doga
 Doga.id = 'doga'
+Doga.name = "DOĞA" -- in capitals: the small pixel font has no lower case
 Doga.headHeight = 47 -- rows of the idle frame that show the head (for the head buttons)
 
 function Doga:new(slot)
@@ -265,6 +266,7 @@ end
 Deniz = setmetatable({}, {__index = Player})
 Deniz.__index = Deniz
 Deniz.id = 'deniz'
+Deniz.name = "DENİZ" -- in capitals: the small pixel font has no lower case
 Deniz.headHeight = 40
 
 function Deniz:new(slot)
@@ -274,8 +276,19 @@ end
 Robin = setmetatable({}, {__index = Player})
 Robin.__index = Robin
 Robin.id = 'robin'
+Robin.name = "ROBIN" -- in capitals: the small pixel font has no lower case
 Robin.headHeight = 42
 
 function Robin:new(slot)
     return Player:new(Robin.id, 1.5, slot)
+end
+
+Gloria = setmetatable({}, {__index = Player})
+Gloria.__index = Gloria
+Gloria.id = 'gloria'
+Gloria.name = "GLORIA" -- in capitals: the small pixel font has no lower case
+Gloria.headHeight = 47 -- same body as Doga's sprite
+
+function Gloria:new(slot)
+    return Player:new(Gloria.id, 1, slot)
 end
