@@ -3,10 +3,12 @@ local peachy = require("lib/peachy/peachy")
 Trampoline = {}
 Trampoline.__index = Trampoline
 
-function Trampoline:new(x, y)
+-- dir: which way players standing on it face (1 right, -1 left)
+function Trampoline:new(x, y, dir)
     local t = setmetatable({}, Trampoline)
     t.x = x
     t.y = y
+    t.dir = dir or 1
 
     local sheet = love.graphics.newImage("assets/trampoline.png")
     t.frontSprite = love.graphics.newImage("assets/trampoline_front.png")
@@ -43,6 +45,11 @@ end
 function Trampoline:destroy()
     self.collider:destroy()
     self.stopper:destroy()
+end
+
+-- whether it can show up in a strip showing the world from x = l to l + w
+function Trampoline:isVisible(l, w)
+    return self.x + self.width / 2 >= l and self.x - self.width / 2 <= l + w
 end
 
 function Trampoline:drawBack()

@@ -1,7 +1,7 @@
--- Procedurally generated sky decorations: clouds in the blue sky; stars, a moon,
--- planets and galaxies in space. Everything lives in world coordinates and is
--- generated in chunks (one screen tall) from a fixed seed, so every split-screen
--- strip sees the same sky and it never runs out, however high someone jumps.
+-- Procedurally generated sky decorations: clouds in the blue sky; stars and a moon in
+-- space; planets and galaxies only beyond the moon. Everything lives in world
+-- coordinates and is generated in chunks (one screen tall) from a fixed seed, so every
+-- split-screen strip sees the same sky and it never runs out, however high someone jumps.
 
 SkyDecor = {}
 SkyDecor.__index = SkyDecor
@@ -12,8 +12,10 @@ local SEED = 20261203
 local CLOUD_SPRITES = 12
 local CLOUDS_PER_CHUNK = 7
 local STARS_PER_CHUNK = 90
-local BODIES_PER_CHUNK = 4 -- chances for a planet or galaxy (each strip is only a slice of the width)
-local BODY_CHANCE = 0.25
+-- chances for a planet or galaxy. Plenty of them: each strip is only a slice of the
+-- width, and a player floating above the moon sees just the lowest part of their sky.
+local BODIES_PER_CHUNK = 10
+local BODY_CHANCE = 0.3
 
 local PLANET_PALETTES = {
     {{0.85, 0.55, 0.30}, {0.95, 0.75, 0.50}}, -- sandy bands
@@ -268,8 +270,9 @@ local function makeGalaxy(rng)
 end
 
 -- groundY: world y of the ground; skyHeight/fadeHeight: where the blue sky starts
--- fading into space and over how long (the same values the sky shader uses)
-function SkyDecor:new(w, h, groundY, skyHeight, fadeHeight)
+-- fading into space and over how long (the same values the sky shader uses);
+-- moonHeight: how high above the ground the moon hangs
+function SkyDecor:new(w, h, groundY, skyHeight, fadeHeight, moonHeight)
     local s = setmetatable({}, SkyDecor)
 
     s.w, s.h = w, h
@@ -283,7 +286,12 @@ function SkyDecor:new(w, h, groundY, skyHeight, fadeHeight)
     -- heights above the ground where each kind of decoration shows up
     s.cloudMin, s.cloudMax = 0.45 * h, skyHeight + 0.45 * fadeHeight
     s.starMin = skyHeight + 0.1 * fadeHeight
-    s.bodyMin = skyHeight + 0.5 * fadeHeight
+
+    -- The moon is the only thing in the sky until a player gets up to it: planets and
+    -- galaxies start just far enough above it to stay out of view until then (the
+    -- camera shows CAMERA_TOP_MARGIN of a screen above a player's head; the rest is
+    -- room for half a player and half a planet).
+    s.bodyMin = moonHeight + CAMERA_TOP_MARGIN * h + 140
 
     local rng = love.math.newRandomGenerator(SEED)
 
@@ -293,17 +301,23 @@ function SkyDecor:new(w, h, groundY, skyHeight, fadeHeight)
     end
     s.cloudSprites = makeAtlas(cloudDatas)
 
-    -- one big moon, placed so it falls inside the right-most strip for any player count
+    -- one big moon, off to the right: everybody has to swim over to it
     s.moon = {
         sprite = makeMoon(rng, 22),
+        radius = 22, -- in pixels of the sprite
         x = 0.8 * w,
-        y = groundY - (skyHeight + 0.8 * fadeHeight)
+        y = groundY - moonHeight
     }
 
     s.chunks = {}
     s.chunkCount = 0
 
     return s
+end
+
+-- centre and radius of the moon, in world coordinates
+function SkyDecor:moonCircle()
+    return self.moon.x, self.moon.y, self.moon.radius * self.pixelScale
 end
 
 -- new screen width: decorations are spread over the width, so they are regenerated

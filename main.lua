@@ -1,3 +1,4 @@
+require "space"
 require "player"
 require "trampoline"
 require "background"
@@ -48,7 +49,9 @@ function love.load()
     world = wf.newWorld(0, 981)
 
     world:addCollisionClass('trampoline')
-    world:addCollisionClass('player')
+    -- players pass through each other: in space they can all end up in the same spot
+    world:addCollisionClass('player', {ignores = {'player'}})
+    world:addCollisionClass('moon')
 
     playerOptions = {Doga, Deniz, Robin, Gloria, Nilufer, Levent}
 
@@ -58,8 +61,10 @@ function love.load()
     assert(#playerSlots == MAX_PLAYERS)
 
     players = {}
+    trampolines = {} -- as many as there are players, though players can share one
 
     bg = Background:new()
+    moon = Moon:new(bg:moonCircle())
     title = Title:new(bg)
     heads = HeadButtons:new(playerOptions)
     difficulty = Difficulty:new()
@@ -68,9 +73,22 @@ end
 function drawEverything(camX, camY, camW, camH)
     bg:draw(camX, camY, camW, camH)
 
+    -- players stand inside the trampolines: behind the front of the net
+    for _, t in ipairs(trampolines) do
+        if t:isVisible(camX, camW) then
+            t:drawBack()
+        end
+    end
+
     for _, p in pairs(players) do
         if p:isVisible(camX, camY, camW, camH) then
             p:draw()
+        end
+    end
+
+    for _, t in ipairs(trampolines) do
+        if t:isVisible(camX, camW) then
+            t:drawFront()
         end
     end
 
@@ -131,6 +149,7 @@ function applyWindowSize()
     GAME_W = width
     gameCanvas = newGameCanvas()
     bg:resize(GAME_W, GAME_H)
+    moon:moveTo(bg:moonCircle())
     title:resize(GAME_W, GAME_H)
 
     -- drop players that no longer fit, starting from the right
@@ -214,6 +233,9 @@ function love.update(dt)
 
     while physicsTime >= PHYSICS_STEP do
         -- Box2D clears forces after every step, so they are re-applied each step
+        for _, t in ipairs(trampolines) do
+            t:applyForces()
+        end
         for _, p in pairs(players) do
             p:physicsStep()
         end
@@ -222,6 +244,9 @@ function love.update(dt)
         physicsTime = physicsTime - PHYSICS_STEP
     end
 
+    for _, t in ipairs(trampolines) do
+        t:update(dt)
+    end
     for _, p in pairs(players) do
         p:update(dt)
     end
@@ -281,7 +306,8 @@ end
 -- Mouse and touch: the bars in the top-left corner set the difficulty. On the title,
 -- click / tap a character to play; in the game, click a
 -- head button to add or remove that character, or hold anywhere in a player's strip to
--- crouch and let go to jump (like holding their jump key). Each finger (and the mouse)
+-- crouch and let go to jump (like holding their jump key). In space, a touch makes that
+-- player swim towards it. Each finger (and the mouse)
 -- remembers which player it is holding, so several kids can play on one touch screen.
 local heldBy = {} -- pointer id -> player
 
@@ -314,7 +340,8 @@ function pointerPressed(id, windowX, windowY)
 
     for _, p in pairs(players) do
         if x >= p.viewLeft and x < p.viewRight then
-            p:pressJump()
+            -- a swimmer heads for the spot that was touched, as their strip shows it
+            p:pressJump(p.camera:toWorld(x, y))
             heldBy[id] = p
             return
         end
@@ -403,56 +430,84 @@ function removePlayer(player)
     players[player.id] = nil
 end
 
+-- start over with the players that are in the game now: everybody on a trampoline of
+-- their own, in their order on the screen
 function redistributePlayers()
-    local activeSlots = getActiveSlots()
-
-    if #activeSlots == 0 then
-        return
+    for _, t in ipairs(trampolines) do
+        t:destroy()
     end
+    trampolines = {}
 
-    -- spread the active players evenly, keeping their left-to-right order (by slot)
-    table.sort(activeSlots, function(a, b)
-        return a.order < b.order
-    end)
+    local sorted = getPlayersLeftToRight()
 
-    local step = GAME_W / (#activeSlots + 1)
+    -- spread the trampolines evenly. Their height is measured from the bottom, so the
+    -- legs stand in the grass of the background art.
+    local step = GAME_W / (#sorted + 1)
 
-    for i, slot in ipairs(activeSlots) do
-        slot.x = i * step
-        slot.dir = (i == 1) and 1 or -1
-    end
-
-    for _, p in pairs(players) do
+    for i, p in ipairs(sorted) do
+        trampolines[i] = Trampoline:new(i * step, GAME_H - 136, (i == 1) and 1 or -1)
+        p.trampoline = trampolines[i]
         p:init()
     end
 
-    -- split the screen into one vertical strip per player, borders halfway between trampolines.
-    -- Borders are rounded to whole pixels: the scissor truncates fractional rectangles, which
-    -- would otherwise leave a 1px undrawn (black) gap between neighbouring strips.
+    layoutStrips()
+end
+
+-- Split the screen into one vertical strip per player, borders halfway between trampolines.
+-- Borders are rounded to whole pixels: the scissor truncates fractional rectangles, which
+-- would otherwise leave a 1px undrawn (black) gap between neighbouring strips.
+function layoutStrips()
     local function border(x1, x2)
         return math.floor((x1 + x2) / 2 + 0.5)
     end
 
     local sorted = getPlayersLeftToRight()
     for i, p in ipairs(sorted) do
-        local left = (i == 1) and 0 or border(sorted[i - 1].slot.x, p.slot.x)
-        local right = (i == #sorted) and GAME_W or border(p.slot.x, sorted[i + 1].slot.x)
+        local left = (i == 1) and 0 or border(trampolines[i - 1].x, trampolines[i].x)
+        local right = (i == #sorted) and GAME_W or border(trampolines[i].x, trampolines[i + 1].x)
         p:setView(left, right)
     end
 end
 
+-- The strips are in the same order as the players' trampolines. So a player who came
+-- down from space on another trampoline may move to another part of the screen, with
+-- their touch area and their head button (jump keys stay with the players). Players
+-- sharing a trampoline keep the order they had.
+function seatPlayers()
+    local sorted = getPlayersLeftToRight()
+
+    local orders = {}
+    for i, p in ipairs(sorted) do
+        orders[i] = p.slot.order
+    end
+
+    table.sort(sorted, function(a, b)
+        if a.trampoline.x ~= b.trampoline.x then
+            return a.trampoline.x < b.trampoline.x
+        end
+        return a.slot.order < b.slot.order
+    end)
+
+    for i, p in ipairs(sorted) do
+        p.slot.order = orders[i]
+    end
+
+    layoutStrips()
+end
+
+-- the players in the order of their strips on the screen
 function getPlayersLeftToRight()
     local sorted = {}
     for _, p in pairs(players) do
         table.insert(sorted, p)
     end
     table.sort(sorted, function(a, b)
-        return a.slot.x < b.slot.x
+        return a.slot.order < b.slot.order
     end)
     return sorted
 end
 
--- how far apart (in pixels) two neighbouring cameras must be for the split line to be fully visible
+-- how far apart (in pixels, up or sideways) two neighbouring cameras must be for the split line to be fully visible
 local SPLIT_LINE_FADE = 60
 
 -- Draws a divider between neighbouring strips. It fades in as their cameras drift apart,
@@ -462,7 +517,8 @@ function drawSplitLines()
 
     for i = 2, #sorted do
         local a, b = sorted[i - 1], sorted[i]
-        local alpha = math.min(1, math.abs(a.camTop - b.camTop) / SPLIT_LINE_FADE)
+        local apart = math.max(math.abs(a.camTop - b.camTop), math.abs(a.camShift - b.camShift))
+        local alpha = math.min(1, apart / SPLIT_LINE_FADE)
 
         if alpha > 0 then
             -- mid grey so it stays visible against both the blue sky and black space

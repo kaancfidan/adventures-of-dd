@@ -20,7 +20,7 @@ function Background:new()
     b.skyShader:send("sky_height", skyHeight)
     b.skyShader:send("fade_height", fadeHeight)
 
-    b.decor = SkyDecor:new(w, h, groundY, skyHeight, fadeHeight)
+    b.decor = SkyDecor:new(w, h, groundY, skyHeight, fadeHeight, MOON_HEIGHT)
 
     b.groundSprite = love.graphics.newImage("assets/background.png")
     b:resize(w, h)
@@ -35,6 +35,11 @@ function Background:resize(w, h)
     self.scaleY = h / self.groundSprite:getHeight()
     self.scaleX = math.max(w / self.groundSprite:getWidth(), self.scaleY)
     self.decor:resize(w)
+end
+
+-- centre and radius of the moon, in world coordinates
+function Background:moonCircle()
+    return self.decor:moonCircle()
 end
 
 function Background:update(cameraPos)
