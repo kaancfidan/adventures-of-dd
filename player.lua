@@ -115,9 +115,11 @@ function Player:init()
         self.collider:destroy()
     end
 
-    -- main.lua hands out the trampolines (self.trampoline) before calling this
+    -- main.lua hands out the trampoline (self.trampoline), the place to start on it
+    -- (self.startX), the spot to keep to (self.homeOffset) and the way to face
+    -- (self.dir) before calling this
     self.collider = world:newRectangleCollider(
-        self.trampoline.x - self.width/2 - self.trampoline.dir * 50,
+        self.startX - self.width/2,
         self.trampoline.y - 100 - self.height/2,
         self.width, 
         self.height, 
@@ -215,7 +217,7 @@ function Player:physicsStep()
         self.collider:applyForce(-5*dx, 0)
 
         if self.fromSpace then
-            local pull = HOMING_RATE * HOMING_RATE * (self.trampoline.x - px) - 2 * HOMING_RATE * dx
+            local pull = HOMING_RATE * HOMING_RATE * (self:homeX() - px) - 2 * HOMING_RATE * dx
             self.collider:applyForce(mass * pull, 0)
         end
     end
@@ -305,6 +307,12 @@ function Player:updateSpin(dt, floating)
     self.angle = self.angle + (self.spin or 0) * self.spinAmount * (1 - grip) * dt + grip * righting
 end
 
+-- Where on their trampoline a player belongs: the middle, or their own spot on the mat
+-- when everybody shares one (self.homeOffset, handed out by main.lua).
+function Player:homeX()
+    return self.trampoline.x + self.homeOffset
+end
+
 -- Falling out of space, a player heads for the nearest trampoline, whoever else may
 -- be using it: trampolines are shared, and some may be left empty.
 function Player:pickHome()
@@ -319,6 +327,7 @@ function Player:pickHome()
 
     if nearest ~= self.trampoline then
         self.trampoline = nearest
+        self.dir = nearest.dir
         seatPlayers()
     end
 end
@@ -400,7 +409,7 @@ end
 -- player gets close to the top of the screen their strip scrolls up to follow them.
 -- In space players swim wherever they like, and their strip follows them sideways too.
 -- So it does for a player whose trampoline is not in their strip, which happens when
--- several of them have come down on the same one.
+-- several of them share one: every strip then shows the same trampoline.
 function Player:setView(left, right)
     -- a strip that moved shows another part of the world: no gliding over from the old one
     if left ~= self.viewLeft or right ~= self.viewRight then
@@ -430,7 +439,8 @@ function Player:updateCamera(dt)
     local follow = nil
     if self.fromSpace then
         follow = px
-    elseif self.trampoline.x < self.viewLeft or self.trampoline.x > self.viewRight then
+    elseif self.trampoline.x - self.trampoline.width / 2 < self.viewLeft
+        or self.trampoline.x + self.trampoline.width / 2 > self.viewRight then
         follow = self.trampoline.x
     end
 
@@ -463,7 +473,7 @@ function Player:draw()
     if self.floating then
         animation, stretch = self:swimPose()
     end
-    animation:draw(px, py, self.angle, self.trampoline.dir * (1 - stretch / 2), 1 + stretch, self.width/2,  self.height/2)
+    animation:draw(px, py, self.angle, self.dir * (1 - stretch / 2), 1 + stretch, self.width/2,  self.height/2)
 
     if debug then
         -- highest point reached so far
@@ -524,7 +534,7 @@ function Player:releaseJump()
         local px, _ = self.collider:getPosition()
         local _, dy = self.collider:getLinearVelocity()
 
-        local xOffsetDir = (self.trampoline.x - px) > 0 and 1 or -1
+        local xOffsetDir = (self:homeX() - px) > 0 and 1 or -1
 
         -- the trampoline's push; stronger on easier difficulties
         local launch = difficulty:launchBoost() * math.min(self.holdCounter*-5000, self.holdCounter*-0.15*dy*dy)

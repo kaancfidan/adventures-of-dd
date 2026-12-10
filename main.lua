@@ -5,6 +5,7 @@ require "background"
 require "title"
 require "heads"
 require "difficulty"
+require "trampolinemode"
 
 local gr = love.graphics
 
@@ -17,6 +18,11 @@ GAME_W = 1920
 -- virtual pixels each player needs side by side: a 280px trampoline plus some room.
 -- Narrow screens (tall windows, portrait phones) allow fewer players.
 PLAYER_SPACING = 320
+
+-- how much bigger a trampoline is drawn when it is the only one: a single player's, or
+-- the one that several players share. Its art has 2x2 pixels, so at 1.5 they come out
+-- 3x3, the same size as the background's.
+BIG_TRAMPOLINE_SCALE = 1.5
 
 -- at most this many play at once, however many characters there are and however wide
 -- the screen is; there is one player slot (and jump key) for each
@@ -68,6 +74,7 @@ function love.load()
     title = Title:new(bg)
     heads = HeadButtons:new(playerOptions)
     difficulty = Difficulty:new()
+    trampolineMode = TrampolineMode:new()
 end
 
 function drawEverything(camX, camY, camW, camH)
@@ -203,6 +210,7 @@ function drawGame()
         heads:draw(countPlayers() < maxPlayers() or maxPlayers() == 1)
 
         difficulty:draw()
+        trampolineMode:draw()
     end
 
     if debug then
@@ -285,6 +293,11 @@ function love.keypressed(key)
         return
     end
 
+    if key == 't' and trampolineMode:isShown() then
+        trampolineMode:toggle()
+        return
+    end
+
     -- arrow keys: left / right flip through the faded head of characters not playing,
     -- up adds the one it shows
     if countPlayers() > 0 then
@@ -303,7 +316,8 @@ function love.keypressed(key)
     end
 end
 
--- Mouse and touch: the bars in the top-left corner set the difficulty. On the title,
+-- Mouse and touch: the bars in the top-left corner set the difficulty, and the
+-- trampolines next to them switch between one trampoline for everybody and one each. On the title,
 -- click / tap a character to play; in the game, click a
 -- head button to add or remove that character, or hold anywhere in a player's strip to
 -- crouch and let go to jump (like holding their jump key). In space, a touch makes that
@@ -317,6 +331,11 @@ function pointerPressed(id, windowX, windowY)
     local level = difficulty:hit(x, y)
     if level then
         difficulty:set(level)
+        return
+    end
+
+    if trampolineMode:hit(x, y) then
+        trampolineMode:toggle()
         return
     end
 
@@ -430,8 +449,9 @@ function removePlayer(player)
     players[player.id] = nil
 end
 
--- start over with the players that are in the game now: everybody on a trampoline of
--- their own, in their order on the screen
+-- Start over with the players that are in the game now, in their order on the screen:
+-- everybody on a trampoline of their own, or all of them side by side on a single one
+-- (see trampolinemode.lua).
 function redistributePlayers()
     for _, t in ipairs(trampolines) do
         t:destroy()
@@ -439,32 +459,71 @@ function redistributePlayers()
     trampolines = {}
 
     local sorted = getPlayersLeftToRight()
+    local n = #sorted
 
-    -- spread the trampolines evenly. Their height is measured from the bottom, so the
-    -- legs stand in the grass of the background art.
-    local step = GAME_W / (#sorted + 1)
+    -- the height of the mat is measured from the bottom, so the legs stand in the grass
+    -- of the background art
+    local function matY(scale)
+        return GAME_H - 16 - TRAMPOLINE_LEGS * scale
+    end
 
-    for i, p in ipairs(sorted) do
-        trampolines[i] = Trampoline:new(i * step, GAME_H - 136, (i == 1) and 1 or -1)
-        p.trampoline = trampolines[i]
+    if trampolineMode:isShared() then
+        -- a bigger trampoline for everybody, unless the strips are too narrow to show it
+        local scale = BIG_TRAMPOLINE_SCALE
+        if 280 * scale > GAME_W / n then
+            scale = 1
+        end
+
+        trampolines[1] = Trampoline:new(GAME_W / 2, matY(scale), 1, scale)
+
+        -- spread over the mat, everybody facing the middle
+        local spacing = math.min(110, 180 * scale / (n - 1))
+        for i, p in ipairs(sorted) do
+            p.trampoline = trampolines[1]
+            p.dir = (i <= n / 2) and 1 or -1
+            p.homeOffset = (i - (n + 1) / 2) * spacing
+            p.startX = GAME_W / 2 + p.homeOffset
+        end
+    else
+        -- spread the trampolines evenly; players start a little off centre. Somebody
+        -- playing alone gets a bigger one.
+        local scale = (n == 1) and BIG_TRAMPOLINE_SCALE or 1
+
+        for i, p in ipairs(sorted) do
+            trampolines[i] = Trampoline:new(i * GAME_W / (n + 1), matY(scale), (i == 1) and 1 or -1, scale)
+            p.trampoline = trampolines[i]
+            p.dir = trampolines[i].dir
+            p.homeOffset = 0
+            p.startX = trampolines[i].x - p.dir * 50
+        end
+    end
+
+    for _, p in ipairs(sorted) do
         p:init()
     end
 
     layoutStrips()
 end
 
--- Split the screen into one vertical strip per player, borders halfway between trampolines.
+-- Split the screen into one vertical strip per player. With a trampoline each, the
+-- borders run halfway between the trampolines; with a shared one, which every strip
+-- shows, the strips are all the same width.
 -- Borders are rounded to whole pixels: the scissor truncates fractional rectangles, which
 -- would otherwise leave a 1px undrawn (black) gap between neighbouring strips.
 function layoutStrips()
-    local function border(x1, x2)
-        return math.floor((x1 + x2) / 2 + 0.5)
+    local sorted = getPlayersLeftToRight()
+    local step = GAME_W / (#sorted + 1)
+
+    local function border(i)
+        if trampolineMode:isShared() then
+            return math.floor(i * GAME_W / #sorted + 0.5)
+        end
+        return math.floor((i + 0.5) * step + 0.5)
     end
 
-    local sorted = getPlayersLeftToRight()
     for i, p in ipairs(sorted) do
-        local left = (i == 1) and 0 or border(trampolines[i - 1].x, trampolines[i].x)
-        local right = (i == #sorted) and GAME_W or border(trampolines[i].x, trampolines[i + 1].x)
+        local left = (i == 1) and 0 or border(i - 1)
+        local right = (i == #sorted) and GAME_W or border(i)
         p:setView(left, right)
     end
 end

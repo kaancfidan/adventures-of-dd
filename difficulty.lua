@@ -36,9 +36,15 @@ function Difficulty:cycle()
     self:set(self.level % #LAUNCH_BOOST + 1)
 end
 
--- top of the box: in the corner, or below the head buttons on screens too narrow for both
+-- top of the box: in the corner, or below the head buttons on screens too narrow for
+-- both (and for the trampoline setting next to it, while that is there)
 function Difficulty:top()
-    if countPlayers() > 0 and heads:leftEdge() < MARGIN + BOX_W + GAP then
+    local right = MARGIN + BOX_W
+    if trampolineMode:isShown() then
+        right = trampolineMode:rightEdge()
+    end
+
+    if countPlayers() > 0 and heads:leftEdge() < right + GAP then
         return heads:bottom() + GAP / 2
     end
     return MARGIN
