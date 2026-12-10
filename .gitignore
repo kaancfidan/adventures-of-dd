@@ -40,3 +40,8 @@ luac.out
 *.hex
 
 bin/
+*.love
+/js
+
+# web build output
+/build
